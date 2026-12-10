@@ -1,0 +1,11 @@
+# Only app/, migrations/, scripts/ and requirements.txt are needed in the image.
+.git
+.github
+.venv
+**/__pycache__
+infra
+docs
+tests
+config
+*.env
+.env*

@@ -5,7 +5,7 @@ build can run everywhere and only the environment-specific parts change.
 
 | Part | What it is | Where it is defined |
 |---|---|---|
-| Application artifact | The built image the runtime executes | Work item 2 (release path) |
+| Application artifact | The built image the runtime executes | `ghcr.io/daardilava/orderline`, identified by digest (work item 2) |
 | Configuration | Non-secret settings such as pool size or queue URL | `config/<env>.env`, filled from Terraform outputs |
 | Secret reference | A pointer to a protected value, never the value | `orderline/<env>/database-url` in Secrets Manager, created by Terraform |
 | Managed resources | Queue, dead-letter queue, export bucket, access policies | `infra/modules/app-environment` |
