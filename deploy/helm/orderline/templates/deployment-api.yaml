@@ -1,0 +1,61 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-api
+  labels:
+    {{- include "orderline.labels" . | nindent 4 }}
+    app.kubernetes.io/component: api
+spec:
+  replicas: {{ .Values.api.replicas }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: api
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0   # never fewer ready instances than wanted
+      maxSurge: 1         # start one new instance at a time
+  template:
+    metadata:
+      labels:
+        {{- include "orderline.labels" . | nindent 8 }}
+        app.kubernetes.io/component: api
+      annotations:
+        # A config change alone also rolls the pods, so they read the new values.
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- include "orderline.podSecurity" . | nindent 8 }}
+      containers:
+        - name: api
+          image: {{ include "orderline.image" . }}
+          ports:
+            - name: http
+              containerPort: 8000
+          env:
+            {{- include "orderline.env" . | nindent 12 }}
+          envFrom:
+            {{- include "orderline.envFrom" . | nindent 12 }}
+          # Liveness: restart the container if the process hangs.
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 10
+            failureThreshold: 3
+          # Readiness: send traffic only when the database and the queue answer.
+          readinessProbe:
+            httpGet: { path: /readyz, port: http }
+            periodSeconds: 5
+            failureThreshold: 3
+          resources:
+            {{- toYaml .Values.api.resources | nindent 12 }}
+          securityContext:
+            {{- include "orderline.containerSecurity" . | nindent 12 }}
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - { name: tmp, emptyDir: {} }

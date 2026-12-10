@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-config
+  labels:
+    {{- include "orderline.labels" . | nindent 4 }}
+data:
+  AWS_REGION: {{ .Values.config.awsRegion | quote }}
+  {{- with .Values.config.awsEndpointUrl }}
+  AWS_ENDPOINT_URL: {{ . | quote }}
+  {{- end }}
+  QUEUE_URL: {{ required "config.queueUrl is required" .Values.config.queueUrl | quote }}
+  EXPORT_BUCKET: {{ required "config.exportBucket is required" .Values.config.exportBucket | quote }}
+  DB_POOL_SIZE: {{ .Values.config.dbPoolSize | quote }}

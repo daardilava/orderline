@@ -1,0 +1,116 @@
+name: deploy
+
+# Work item 2, part 2: deploy and promote.
+# Takes the image digest from a release record, deploys it to test, smoke-tests
+# it, then promotes the SAME digest to prod and smoke-tests again.
+#
+# Practice setup: both environments are namespaces of one temporary kind
+# cluster, created for this run. In a real account test and prod are separate
+# clusters and the prod step waits for an approval (GitHub environment).
+
+on:
+  workflow_run: # after every successful ci run on main
+    workflows: [ci]
+    types: [completed]
+    branches: [main]
+  push: # changes to the deployment itself, tested with the latest main image
+    paths: ["deploy/**", "scripts/**", ".github/workflows/deploy.yml"]
+  workflow_dispatch:
+    inputs:
+      digest:
+        description: "Image digest to deploy (sha256:...). Empty: latest release record from main."
+        required: false
+
+permissions:
+  contents: read
+  actions: read # download release records
+  packages: read # pull the image from GHCR
+
+jobs:
+  deploy:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Find the release to deploy
+        id: release
+        run: |
+          if [[ -n "${{ inputs.digest }}" ]]; then
+            echo "digest=${{ inputs.digest }}" >> "$GITHUB_OUTPUT"
+            echo "source=manual input" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          run_id="${{ github.event.workflow_run.id }}"
+          if [[ -z "$run_id" ]]; then
+            run_id=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --branch main \
+              --status success --limit 1 --json databaseId --jq '.[0].databaseId')
+          fi
+          gh run download "$run_id" --repo "$GITHUB_REPOSITORY" --pattern 'release-record-*' --dir records
+          record=$(ls records/*/release-record.json | head -1)
+          cat "$record"
+          echo "digest=$(jq -r .digest "$record")" >> "$GITHUB_OUTPUT"
+          echo "source=release record of ci run $run_id" >> "$GITHUB_OUTPUT"
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+          terraform_wrapper: false
+
+      - uses: helm/kind-action@v1
+        with:
+          cluster_name: orderline
+
+      - name: Prepare cluster (LocalStack, PostgreSQL, Terraform, secrets)
+        env:
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ github.token }}
+        run: ./scripts/kind-bootstrap.sh
+
+      - name: Lint chart
+        run: |
+          helm lint deploy/helm/orderline -f deploy/environments/test.yaml --set image.digest=${{ steps.release.outputs.digest }}
+          helm lint deploy/helm/orderline -f deploy/environments/prod.yaml --set image.digest=${{ steps.release.outputs.digest }}
+
+      - name: "test: deploy"
+        run: ./scripts/deploy.sh test "${{ steps.release.outputs.digest }}"
+
+      - name: "test: smoke test"
+        run: ./scripts/smoke-cluster.sh test
+
+      - name: "prod: promote the same digest"
+        run: ./scripts/deploy.sh prod "${{ steps.release.outputs.digest }}"
+
+      - name: "prod: smoke test"
+        run: ./scripts/smoke-cluster.sh prod
+
+      - name: Promotion record
+        if: always()
+        run: |
+          {
+            echo "### Promotion record"
+            echo "| Field | Value |"
+            echo "|---|---|"
+            echo "| Digest | \`${{ steps.release.outputs.digest }}\` |"
+            echo "| Source | ${{ steps.release.outputs.source }} |"
+            for env in test prod; do
+              image=$(kubectl -n $env get deploy orderline-api -o jsonpath='{.spec.template.spec.containers[0].image}' 2>/dev/null || echo "not deployed")
+              revision=$(helm -n $env history orderline --max 1 -o json 2>/dev/null | jq -r '.[0] | "revision \(.revision), \(.status)"' || echo "-")
+              echo "| $env | \`$image\` ($revision) |"
+            done
+            echo "| Finished | $(date -u +%Y-%m-%dT%H:%M:%SZ) |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Diagnostics on failure
+        if: failure()
+        run: |
+          for ns in platform test prod; do
+            echo "::group::$ns"
+            kubectl -n $ns get pods,jobs -o wide || true
+            kubectl -n $ns get events --sort-by=.lastTimestamp | tail -20 || true
+            kubectl -n $ns logs deploy/orderline-api --tail=50 2>/dev/null || true
+            kubectl -n $ns logs deploy/orderline-worker --tail=50 2>/dev/null || true
+            echo "::endgroup::"
+          done

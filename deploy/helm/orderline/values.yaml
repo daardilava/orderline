@@ -1,0 +1,38 @@
+# Defaults for every environment. Environment files in deploy/environments/
+# override only what is meant to differ (see docs/environments.md).
+
+image:
+  repository: ghcr.io/daardilava/orderline
+  # Required. Deploy by digest (sha256:...), never by tag: a tag can be moved
+  # to another image, a digest always means the same content.
+  digest: ""
+
+imagePullSecrets: []
+
+# Non-secret configuration, rendered into a ConfigMap.
+config:
+  awsRegion: eu-central-1
+  awsEndpointUrl: ""   # only for the local AWS emulator
+  queueUrl: ""
+  exportBucket: ""
+  dbPoolSize: 5
+
+# Names of Secrets that already exist in the namespace. The chart never
+# contains secret values.
+secrets:
+  database: orderline-database   # key DATABASE_URL
+  awsCredentials: ""             # emulator only; real AWS uses the pod's IAM role
+
+api:
+  replicas: 2
+  resources:
+    requests: { cpu: 100m, memory: 128Mi }
+    limits: { memory: 256Mi }
+
+worker:
+  replicas: 1
+  # Time the worker gets after the stop signal before it is killed.
+  terminationGracePeriodSeconds: 60
+  resources:
+    requests: { cpu: 100m, memory: 128Mi }
+    limits: { memory: 256Mi }

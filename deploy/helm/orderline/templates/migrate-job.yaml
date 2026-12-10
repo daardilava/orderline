@@ -1,0 +1,37 @@
+# Runs the database migrations from the new image before any new API or
+# worker pod starts. If it fails, the release stops and the running
+# version keeps serving.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ .Release.Name }}-migrate
+  labels:
+    {{- include "orderline.labels" . | nindent 4 }}
+    app.kubernetes.io/component: migrate
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 1
+  activeDeadlineSeconds: 300
+  template:
+    metadata:
+      labels:
+        {{- include "orderline.labels" . | nindent 8 }}
+        app.kubernetes.io/component: migrate
+    spec:
+      restartPolicy: Never
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- include "orderline.podSecurity" . | nindent 8 }}
+      containers:
+        - name: migrate
+          image: {{ include "orderline.image" . }}
+          command: ["python", "scripts/migrate.py"]
+          env:
+            {{- include "orderline.env" . | nindent 12 }}
+          securityContext:
+            {{- include "orderline.containerSecurity" . | nindent 12 }}

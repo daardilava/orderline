@@ -1,0 +1,6 @@
+apiVersion: v2
+name: orderline
+description: orderline web API, background worker and database migrations
+type: application
+version: 0.1.0
+appVersion: "1.8.0"

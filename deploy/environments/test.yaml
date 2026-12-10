@@ -1,0 +1,12 @@
+# test: intended differences from prod are listed in docs/environments.md
+imagePullSecrets:
+  - name: ghcr
+config:
+  awsEndpointUrl: http://localstack.platform.svc.cluster.local:4566
+  queueUrl: http://localstack.platform.svc.cluster.local:4566/000000000000/orderline-test-jobs
+  exportBucket: orderline-test-exports
+  dbPoolSize: 3
+secrets:
+  awsCredentials: orderline-aws   # emulator only
+api:
+  replicas: 1

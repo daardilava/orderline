@@ -3,6 +3,7 @@
 import json
 
 import boto3
+from botocore.config import Config
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
@@ -22,7 +23,10 @@ def make_pool(settings: Settings) -> ConnectionPool:
 
 
 def _client(service: str, settings: Settings):
-    return boto3.client(service, region_name=settings.aws_region, endpoint_url=settings.aws_endpoint_url)
+    # Emulators are reached by one host name, so S3 must use path-style URLs
+    # (http://host/bucket/key) instead of bucket.host.
+    config = Config(s3={"addressing_style": "path"}) if settings.aws_endpoint_url else None
+    return boto3.client(service, region_name=settings.aws_region, endpoint_url=settings.aws_endpoint_url, config=config)
 
 
 class Queue:
