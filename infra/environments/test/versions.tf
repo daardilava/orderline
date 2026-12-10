@@ -3,7 +3,7 @@ terraform {
 
   required_providers {
     aws = {
-      source  = "hashicorp/aws"
+      source = "hashicorp/aws"
       # Pinned to 5.80.x: newer 5.x versions wait for a lifecycle field that
       # LocalStack 3.8 does not return, so bucket expiry rules never finish.
       # Revisit when LocalStack is upgraded.
