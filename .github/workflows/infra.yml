@@ -1,0 +1,110 @@
+name: infra
+
+# Checks for work item 1 (environment definitions), run against LocalStack:
+#  - the code is formatted and valid
+#  - test can be created from scratch, and a second plan shows no difference
+#  - production, built by hand first (including the console change from the
+#    incident), is adopted by Terraform without deleting or replacing anything
+
+on:
+  push:
+    paths: ["infra/**", "scripts/**", ".github/workflows/infra.yml"]
+
+permissions:
+  contents: read
+
+env:
+  AWS_ACCESS_KEY_ID: test
+  AWS_SECRET_ACCESS_KEY: test
+  AWS_REGION: eu-central-1
+  AWS_DEFAULT_REGION: eu-central-1
+  AWS_ENDPOINT_URL: http://localhost:4566
+  TF_IN_AUTOMATION: "1"
+
+jobs:
+  terraform:
+    runs-on: ubuntu-latest
+    services:
+      localstack:
+        image: localstack/localstack:3.8
+        ports: ["4566:4566"]
+        env:
+          SERVICES: sqs,s3,iam,secretsmanager,sts
+          SQS_ENDPOINT_STRATEGY: "off"
+          AWS_DEFAULT_REGION: eu-central-1
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+          terraform_wrapper: false
+
+      - name: Format
+        run: terraform fmt -check -recursive -diff infra
+
+      - name: Wait for LocalStack
+        run: |
+          for i in $(seq 1 30); do
+            curl -sf localhost:4566/_localstack/health && exit 0
+            sleep 2
+          done
+          exit 1
+
+      # ---------------------------------------------------------------- test
+
+      - name: "test: create from scratch"
+        working-directory: infra/environments/test
+        run: |
+          terraform init -input=false
+          terraform validate
+          terraform apply -input=false -auto-approve
+
+      - name: "test: second plan shows no difference"
+        run: ./scripts/check-drift.sh test
+
+      # ---------------------------------------------------------------- prod
+
+      - name: "prod: rebuild the hand-made starting point"
+        run: |
+          ./scripts/setup-by-hand.sh
+          ./scripts/simulate-console-incident.sh
+
+      - name: "prod: plan must import, never destroy or replace"
+        working-directory: infra/environments/prod
+        run: |
+          terraform init -input=false
+          terraform validate
+          terraform plan -input=false -out=prod.plan
+          terraform show -json prod.plan > plan.json
+          imports=$(jq '[.resource_changes[] | select(.change.importing != null)] | length' plan.json)
+          deletes=$(jq '[.resource_changes[] | select(.change.actions | index("delete"))] | length' plan.json)
+          echo "imports=$imports deletes=$deletes"
+          test "$imports" -eq 2
+          test "$deletes" -eq 0
+
+      - name: "prod: apply"
+        working-directory: infra/environments/prod
+        run: terraform apply -input=false prod.plan
+
+      - name: "prod: second plan shows no difference"
+        run: ./scripts/check-drift.sh prod
+
+      - name: "prod: incident fix is kept"
+        run: |
+          url=$(aws sqs get-queue-url --queue-name orderline-jobs --query QueueUrl --output text)
+          timeout=$(aws sqs get-queue-attributes --queue-url "$url" \
+            --attribute-names VisibilityTimeout --query Attributes.VisibilityTimeout --output text)
+          echo "visibility timeout: $timeout"
+          test "$timeout" = "120"
+
+      - name: "drift detection: a new console change is reported"
+        run: |
+          url=$(aws sqs get-queue-url --queue-name orderline-jobs --query QueueUrl --output text)
+          aws sqs set-queue-attributes --queue-url "$url" --attributes VisibilityTimeout=45
+          set +e
+          ./scripts/check-drift.sh prod
+          code=$?
+          set -e
+          test "$code" -eq 2
