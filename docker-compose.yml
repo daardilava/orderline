@@ -1,0 +1,23 @@
+# Local dependencies for development: PostgreSQL and LocalStack (SQS + S3).
+# The API and the worker run on your machine (see README).
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: orderline
+      POSTGRES_PASSWORD: orderline-dev-only
+      POSTGRES_DB: orderline
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U orderline"]
+      interval: 2s
+      retries: 20
+
+  localstack:
+    image: localstack/localstack:3.8
+    environment:
+      SERVICES: sqs,s3
+      AWS_DEFAULT_REGION: eu-central-1
+    ports:
+      - "4566:4566"
