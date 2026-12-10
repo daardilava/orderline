@@ -79,3 +79,13 @@ def test_order_with_too_much_quantity_is_rejected_by_worker(client):
     order = client.get(f"/orders/{created['id']}").json()
     assert order["status"] == "rejected"
     assert "OIL-05" in order["status_reason"]
+
+
+def test_ready_when_database_and_queue_reachable(client):
+    response = client.get("/readyz")
+    assert response.status_code == 200
+    assert response.json() == {"ready": True, "checks": {"database": "ok", "queue": "ok"}}
+
+
+def test_version_reports_build(client):
+    assert set(client.get("/version").json()) == {"version", "git_sha"}

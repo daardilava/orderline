@@ -33,6 +33,10 @@ class Queue:
     def send(self, message: dict) -> None:
         self._sqs.send_message(QueueUrl=self._url, MessageBody=json.dumps(message))
 
+    def check(self) -> None:
+        """Raises if the queue cannot be reached with this process's credentials."""
+        self._sqs.get_queue_attributes(QueueUrl=self._url, AttributeNames=["QueueArn"])
+
     def receive(self, wait_seconds: int = 10) -> list[dict]:
         response = self._sqs.receive_message(QueueUrl=self._url, MaxNumberOfMessages=1, WaitTimeSeconds=wait_seconds)
         return response.get("Messages", [])

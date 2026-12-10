@@ -6,11 +6,13 @@ work (confirmation, exports) for the worker.
     uvicorn app.api:app --port 8000
 """
 
+import os
 from contextlib import asynccontextmanager
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from app import orders
@@ -52,6 +54,38 @@ app = FastAPI(title="orderline", lifespan=lifespan)
 def healthz():
     """Liveness: the process is up. It does not check dependencies."""
     return {"status": "ok"}
+
+
+@app.get("/readyz")
+def readyz():
+    """Readiness: can this instance serve requests? Checks the database and the queue.
+
+    The runtime sends traffic only to ready instances, so a broken dependency
+    takes the instance out of rotation instead of returning errors to users.
+    """
+    checks = {}
+    try:
+        with app.state.pool.connection(timeout=2) as conn:
+            conn.execute("SELECT 1")
+        checks["database"] = "ok"
+    except Exception as error:  # any failure means not ready
+        checks["database"] = f"failed: {type(error).__name__}"
+    try:
+        app.state.queue.check()
+        checks["queue"] = "ok"
+    except Exception as error:
+        checks["queue"] = f"failed: {type(error).__name__}"
+    ready = all(value == "ok" for value in checks.values())
+    return JSONResponse({"ready": ready, "checks": checks}, status_code=200 if ready else 503)
+
+
+@app.get("/version")
+def version():
+    """Which build is running. Values are baked into the image at build time."""
+    return {
+        "version": os.environ.get("APP_VERSION", "dev"),
+        "git_sha": os.environ.get("GIT_SHA", "unknown"),
+    }
 
 
 @app.post("/orders", status_code=201)

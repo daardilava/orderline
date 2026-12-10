@@ -1,0 +1,142 @@
+name: ci
+
+# Work item 2, part 1: build once.
+#   test   lint, unit tests and the end-to-end flow against PostgreSQL + LocalStack
+#   build  build the image once, smoke-test that exact image, and on main publish it
+#          by digest with a release record
+# The image that is published is the image that was tested; nothing is rebuilt later.
+
+on:
+  push:
+    paths-ignore: ["docs/**", "**.md", "infra/**"]
+
+permissions:
+  contents: read
+
+env:
+  DATABASE_URL: postgresql://orderline:orderline-dev-only@localhost:5432/orderline
+  AWS_ACCESS_KEY_ID: test
+  AWS_SECRET_ACCESS_KEY: test
+  AWS_REGION: eu-central-1
+  AWS_DEFAULT_REGION: eu-central-1
+  AWS_ENDPOINT_URL: http://localhost:4566
+  QUEUE_URL: http://localhost:4566/000000000000/orderline-jobs
+  EXPORT_BUCKET: orderline-exports
+  IMAGE: ghcr.io/daardilava/orderline
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services: &services
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: orderline
+          POSTGRES_PASSWORD: orderline-dev-only
+          POSTGRES_DB: orderline
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U orderline"
+          --health-interval 2s --health-retries 20
+      localstack:
+        image: localstack/localstack:3.8
+        ports: ["4566:4566"]
+        env:
+          SERVICES: sqs,s3
+          SQS_ENDPOINT_STRATEGY: "off"
+          AWS_DEFAULT_REGION: eu-central-1
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+
+      - name: Install
+        run: pip install -r requirements-dev.txt
+
+      - name: Lint
+        run: |
+          ruff check .
+          ruff format --check .
+
+      - name: Prepare database and queue
+        run: |
+          ./scripts/wait-for-localstack.sh
+          ./scripts/setup-by-hand.sh
+          python scripts/migrate.py
+          psql "$DATABASE_URL" -q -f scripts/seed.sql
+
+      - name: Tests
+        run: pytest -v
+
+  build:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write # publish to GitHub Container Registry
+    services: *services
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version
+        id: meta
+        run: |
+          version=$(python3 -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=$version-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
+      - name: Build image (once)
+        run: |
+          docker build \
+            --build-arg APP_VERSION=${{ steps.meta.outputs.version }} \
+            --build-arg GIT_SHA=$GITHUB_SHA \
+            -t orderline:candidate .
+
+      - name: Smoke test the built image
+        run: ./scripts/smoke-test.sh orderline:candidate
+
+      - name: Publish by digest
+        if: github.ref == 'refs/heads/main'
+        id: publish
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker tag orderline:candidate "$IMAGE:${{ steps.meta.outputs.tag }}"
+          docker push "$IMAGE:${{ steps.meta.outputs.tag }}"
+          digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:${{ steps.meta.outputs.tag }}")
+          echo "digest=${digest#*@}" >> "$GITHUB_OUTPUT"
+
+      - name: Release record
+        if: github.ref == 'refs/heads/main'
+        run: |
+          cat > release-record.json <<EOF
+          {
+            "version": "${{ steps.meta.outputs.version }}",
+            "git_sha": "$GITHUB_SHA",
+            "image": "$IMAGE",
+            "tag": "${{ steps.meta.outputs.tag }}",
+            "digest": "${{ steps.publish.outputs.digest }}",
+            "built_at": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
+            "checks_passed": ["lint", "unit tests", "end-to-end flow", "image smoke test"],
+            "workflow_run": "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          }
+          EOF
+          {
+            echo "### Release record"
+            echo '```json'
+            cat release-record.json
+            echo '```'
+            echo "Deploy with: \`$IMAGE@${{ steps.publish.outputs.digest }}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/main'
+        with:
+          name: release-record-${{ steps.meta.outputs.tag }}
+          path: release-record.json
+          retention-days: 90
