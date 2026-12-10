@@ -26,8 +26,9 @@ step "dependencies"
 
 step "migrations shipped in the image"
 "${run[@]}" --rm "$image" python scripts/migrate.py
-psql "$DATABASE_URL" -q -c "SELECT 1 FROM customers LIMIT 1" >/dev/null 2>&1 \
-  || psql "$DATABASE_URL" -q -f "$(dirname "$0")/seed.sql"
+if [[ "$(psql "$DATABASE_URL" -tAc "SELECT count(*) FROM customers")" == "0" ]]; then
+  psql "$DATABASE_URL" -q -f "$(dirname "$0")/seed.sql"
+fi
 
 step "API starts and is ready"
 "${run[@]}" -d --name smoke-api "$image" >/dev/null
@@ -46,9 +47,12 @@ fi
 
 step "an order goes from received to confirmed"
 delivery=$(date -u -d "+40 days" +%F)
-order_id=$(curl -sf -X POST localhost:8000/orders -H 'content-type: application/json' \
-  -d "{\"customer_id\": 1, \"delivery_date\": \"$delivery\", \"lines\": [{\"sku\": \"POT-25\", \"qty\": 1}]}" \
-  | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")
+response=$(curl -s -w '\n%{http_code}' -X POST localhost:8000/orders -H 'content-type: application/json' \
+  -d "{\"customer_id\": 1, \"delivery_date\": \"$delivery\", \"lines\": [{\"sku\": \"POT-25\", \"qty\": 1}]}")
+code=$(tail -n1 <<< "$response")
+body=$(head -n -1 <<< "$response")
+[[ "$code" == "201" ]] || { echo "POST /orders returned $code: $body" >&2; docker logs smoke-api >&2; exit 1; }
+order_id=$(python3 -c "import json,sys; print(json.load(sys.stdin)['id'])" <<< "$body")
 echo "order $order_id created"
 "${run[@]}" -d --name smoke-worker "$image" python -m app.worker >/dev/null
 
