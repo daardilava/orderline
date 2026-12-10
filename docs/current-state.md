@@ -11,7 +11,7 @@ how it was built and the risks we see. Later work items refer back to this list.
 | Web API | `app/api.py`, FastAPI, started by hand with `uvicorn` | Environment variables on the host |
 | Worker | `app/worker.py`, one long-running process | Environment variables on the host |
 | Database | PostgreSQL 16 | Created by hand; schema applied with `scripts/migrate.py` |
-| Queue | SQS queue `orderline-jobs`, visibility timeout 30 s | Created by hand (`scripts/setup-by-hand.sh`) |
+| Queue | SQS queue `orderline-jobs`, visibility timeout 30 s (120 s on production since an incident, see F1) | Created by hand (`scripts/setup-by-hand.sh`) |
 | Object storage | S3 bucket `orderline-exports` | Created by hand (`scripts/setup-by-hand.sh`) |
 
 ## How a release happens today
@@ -23,7 +23,7 @@ artifact, so nobody can say exactly which code is running.
 
 | # | Finding | Risk | Work item |
 |---|---|---|---|
-| F1 | Queue and bucket exist only as hand-run commands. Production also has a database connection limit that was raised in the console during an incident, and the value is not written down anywhere. | A rebuilt environment would differ from production; the next change could silently undo the incident fix. | 1 |
+| F1 | Queue and bucket exist only as hand-run commands. During an incident, exports took longer than the queue's 30 s visibility timeout, so a second worker picked up the same export. Someone raised the timeout to 120 s in the console on production. The value is not written down anywhere. | A rebuilt environment would differ from production; the next change could silently undo the incident fix. | 1 |
 | F2 | No CI and no versioned artifact. | Untested code reaches production; no reliable rollback target. | 2 |
 | F3 | The schema has no `delivery_zone` yet. The logistics partner needs it. A first attempt made it required in one step. | Old application instances fail to write orders during the rollout. | 3 |
 | F4 | The worker does not handle the stop signal and deletes the message only after the job. A job interrupted by a deploy runs again after 30 s. `confirm_order` does not check the current status, so stock can be reserved twice. | Wrong stock levels after deployments. | 4 |

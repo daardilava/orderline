@@ -22,7 +22,7 @@ Restaurants in the Rhein-Main area order supplies through a web application call
 
 **Current problems reported by the client**
 
-1. The environments were set up by hand. Nobody is sure what production contains, and a database connection limit was raised in the console during an incident.
+1. The environments were set up by hand. Nobody is sure what production contains. During an incident, the queue's visibility timeout was raised in the console because long exports were running twice.
 2. Releases are built and copied manually. It is not possible to say which build runs in production.
 3. The logistics partner needs a new `delivery_zone` on every order. A first attempt made the field required and broke orders during the rollout.
 4. During deployments some confirmation jobs are lost or run twice.
@@ -40,7 +40,7 @@ Restaurants in the Rhein-Main area order supplies through a web application call
 
 | # | Change | How it will be checked |
 |---|---|---|
-| 1 | **Environment definitions.** Describe test and prod in Terraform. Keep configuration, secret references and managed resources separate. Bring the console-only connection limit into code. Document every intended difference between environments. | `terraform plan` shows no unexplained difference. Access is tested with the application's own identity, not an admin account. |
+| 1 | **Environment definitions.** Describe test and prod in Terraform. Keep configuration, secret references and managed resources separate. Bring the console-only queue setting into code. Document every intended difference between environments. | `terraform plan` shows no unexplained difference. Access is tested with the application's own identity, not an admin account. |
 | 2 | **Release path.** Build the image once in CI, identify it by digest and promote the same digest from test to prod. Keep a release record. | The digest running in prod matches the tested digest. A smoke request exercises the database and the queue. |
 | 3 | **Compatible database change.** Add `delivery_zone` in three releases (1.8 → 1.9 → 2.0) so old and new versions can run at the same time. | CI runs old and new versions against the same schema, including jobs queued by the old version. The rollback boundary is recorded. |
 | 4 | **Worker shutdown and retries.** Workers finish or return their current job when stopped. Repeated jobs do not create duplicate effects. | An interruption test stops a worker during a job; the job is completed exactly once. |

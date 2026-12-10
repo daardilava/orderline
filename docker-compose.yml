@@ -1,4 +1,4 @@
-# Local dependencies for development: PostgreSQL and LocalStack (SQS + S3).
+# Local dependencies for development: PostgreSQL and LocalStack (SQS, S3, IAM, Secrets Manager).
 # The API and the worker run on your machine (see README).
 services:
   postgres:
@@ -17,7 +17,8 @@ services:
   localstack:
     image: localstack/localstack:3.8
     environment:
-      SERVICES: sqs,s3
+      SERVICES: sqs,s3,iam,secretsmanager,sts
+      SQS_ENDPOINT_STRATEGY: "off"   # queue URLs look like http://localhost:4566/000000000000/<name>
       AWS_DEFAULT_REGION: eu-central-1
     ports:
       - "4566:4566"

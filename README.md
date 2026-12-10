@@ -48,7 +48,7 @@ Tests: `pytest` (the end-to-end tests run when the environment variables above a
 |---|---|---|
 | 0 | Assignment scope | ✅ |
 | – | Baseline application and current-state review | ✅ |
-| 1 | Environment definitions | ⏳ |
+| 1 | Environment definitions ([docs](docs/environments.md)) | ✅ |
 | 2 | Release path | ⏳ |
 | 3 | Compatible database change (`delivery_zone`) | ⏳ |
 | 4 | Worker shutdown and retries | ⏳ |
