@@ -49,7 +49,7 @@ Tests: `pytest` (the end-to-end tests run when the environment variables above a
 | 0 | Assignment scope | ✅ |
 | – | Baseline application and current-state review | ✅ |
 | 1 | Environment definitions ([docs](docs/environments.md)) | ✅ |
-| 2 | Release path: build once ✅, deploy and promote ⏳ ([runbook](docs/runbooks/release-path.md)) | 🔄 |
+| 2 | Release path: build once, deploy with Helm, promote the same digest ([build](docs/runbooks/release-path.md), [deploy](docs/runbooks/deployment.md)) | ✅ |
 | 3 | Compatible database change (`delivery_zone`) | ⏳ |
 | 4 | Worker shutdown and retries | ⏳ |
 | 5 | Diagnostics | ⏳ |

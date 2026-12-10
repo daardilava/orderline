@@ -1,6 +1,6 @@
 # Runbook: release path
 
-**Applies to:** work item 2. **Risk:** low for building; deploying is covered in the deployment runbook.
+**Applies to:** work item 2. **Risk:** low for building; deploying is covered in [deployment.md](deployment.md).
 
 ## The rule
 

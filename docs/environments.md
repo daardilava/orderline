@@ -6,7 +6,7 @@ build can run everywhere and only the environment-specific parts change.
 | Part | What it is | Where it is defined |
 |---|---|---|
 | Application artifact | The built image the runtime executes | `ghcr.io/daardilava/orderline`, identified by digest (work item 2) |
-| Configuration | Non-secret settings such as pool size or queue URL | `config/<env>.env`, filled from Terraform outputs |
+| Configuration | Non-secret settings such as pool size or queue URL | `deploy/environments/<env>.yaml` (Helm values, rendered into a ConfigMap) |
 | Secret reference | A pointer to a protected value, never the value | `orderline/<env>/database-url` in Secrets Manager, created by Terraform |
 | Managed resources | Queue, dead-letter queue, export bucket, access policies | `infra/modules/app-environment` |
 
@@ -23,6 +23,7 @@ A difference listed here is on purpose. Any other difference found by
 | Export retention | 7 days | 90 days | logistics may ask for older delivery lists; test files are throwaway |
 | Secret recovery window | 0 days | 7 days | a deleted prod secret must be restorable |
 | `DB_POOL_SIZE` | 3 | 5 | test runs a smaller database |
+| API replicas | 1 | 2 | prod keeps serving while one pod restarts |
 | Database | separate test database | production database | tests never touch real data |
 
 ## State
