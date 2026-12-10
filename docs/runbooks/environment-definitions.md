@@ -18,7 +18,7 @@ cd infra/environments/<env>
 terraform init
 terraform plan -out=<env>.plan     # read it
 terraform apply <env>.plan
-terraform output                   # values for config/<env>.env
+terraform output                   # values for deploy/environments/<env>.yaml
 ```
 
 ## Put the database URL into the secret
